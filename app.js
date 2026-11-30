@@ -1,5 +1,4 @@
 
-// ENDEREÇO DO BACKEND NA AWS
 const API_URL = 'http://54.152.196.23:3000/products';
 
 const productList = document.querySelector('#products');
@@ -7,50 +6,62 @@ const addProductForm = document.querySelector('#add-product-form');
 const updateProductForm = document.querySelector('#update-product-form');
 const searchProductForm = document.querySelector('#search-product-form');
 
-// Buscar todos os produtos
+// Faz requisições e trata respostas da API
+async function apiRequest(url, options = {}) {
+  const response = await fetch(url, options);
+
+  const text = await response.text();
+  let data = null;
+
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    throw new Error('O backend retornou uma resposta inválida.');
+  }
+
+  if (!response.ok) {
+    throw new Error(
+      data?.message || data?.error || `Erro HTTP ${response.status}`
+    );
+  }
+
+  return data;
+}
+
+// LISTAR PRODUTOS
 async function fetchProducts() {
   try {
-    const response = await fetch(API_URL);
-
-    if (!response.ok) {
-      throw new Error('Erro ao buscar produtos');
-    }
-
-    const products = await response.json();
+    const products = await apiRequest(API_URL);
 
     productList.innerHTML = '';
 
+    if (!products || products.length === 0) {
+      productList.textContent = 'Nenhum produto cadastrado.';
+      return;
+    }
+
     products.forEach(product => {
       const li = document.createElement('li');
+
       const info = document.createElement('div');
 
       const name = document.createElement('strong');
       name.textContent = product.name;
 
       const price = document.createElement('p');
-      price.textContent = `Price: R$ ${product.price}`;
+      price.textContent = `Preço: R$ ${product.price}`;
 
       const description = document.createElement('p');
-      description.textContent = `Description: ${product.description || ''}`;
+      description.textContent = `Descrição: ${product.description || ''}`;
 
       const id = document.createElement('p');
       id.textContent = `ID: ${product.id}`;
 
       info.append(name, price, description, id);
 
-      // Botão Delete
-      const deleteButton = document.createElement('button');
-      deleteButton.textContent = 'Delete';
-      deleteButton.className = 'delete-button';
-
-      deleteButton.addEventListener('click', async () => {
-        await deleteProduct(product.id);
-      });
-
-      // Botão Update
+      // BOTÃO ATUALIZAR
       const updateButton = document.createElement('button');
-      updateButton.textContent = 'Update';
-      updateButton.className = 'update-button';
+      updateButton.textContent = 'Atualizar';
 
       updateButton.addEventListener('click', () => {
         document.querySelector('#update-id').value = product.id;
@@ -59,149 +70,132 @@ async function fetchProducts() {
         document.querySelector('#update-description').value =
           product.description || '';
 
-        updateProductForm.scrollIntoView({
-          behavior: 'smooth'
-        });
+        updateProductForm.scrollIntoView({ behavior: 'smooth' });
       });
 
-      li.append(info, deleteButton, updateButton);
+      // BOTÃO EXCLUIR
+      const deleteButton = document.createElement('button');
+      deleteButton.textContent = 'Excluir';
+      deleteButton.className = 'delete-button';
+
+      deleteButton.addEventListener('click', async () => {
+        await deleteProduct(product.id);
+      });
+
+      li.append(info, updateButton, deleteButton);
       productList.appendChild(li);
     });
 
   } catch (error) {
-    alert('Erro: ' + error.message);
+    console.error('Erro ao listar:', error);
+    alert('Não foi possível carregar os produtos: ' + error.message);
   }
 }
 
-// Cadastrar produto
+// CADASTRAR PRODUTO
 addProductForm.addEventListener('submit', async event => {
   event.preventDefault();
 
-  const name = document.querySelector('#name').value;
+  const name = document.querySelector('#name').value.trim();
   const price = Number(document.querySelector('#price').value);
-  const description = document.querySelector('#description').value;
+  const description = document.querySelector('#description').value.trim();
 
-  try {
-    const response = await fetch(API_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        name,
-        price,
-        description
-      })
-    });
-
-    if (!response.ok) {
-      const error = await response.json();
-      throw new Error(error.error || 'Erro ao cadastrar produto');
-    }
-
-    alert('Produto cadastrado com sucesso!');
-
-    addProductForm.reset();
-    await fetchProducts();
-
-  } catch (error) {
-    alert(error.message);
-  }
-});
-
-// Atualizar produto
-updateProductForm.addEventListener('submit', async event => {
-  event.preventDefault();
-
-  const id = document.querySelector('#update-id').value;
-  const name = document.querySelector('#update-name').value;
-  const price = Number(document.querySelector('#update-price').value);
-  const description = document.querySelector('#update-description').value;
-
-  if (!id) {
-    alert('Digite o ID do produto!');
+  if (!name || !description || !Number.isFinite(price)) {
+    alert('Preencha todos os campos corretamente.');
     return;
   }
 
   try {
-    const response = await fetch(`${API_URL}/${id}`, {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        name,
-        price,
-        description
-      })
+    await apiRequest(API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, price, description })
     });
 
-    const result = await response.json();
+    alert('Produto cadastrado com sucesso!');
+    addProductForm.reset();
+    await fetchProducts();
 
-    if (!response.ok) {
-      throw new Error(result.message || result.error || 'Erro ao atualizar produto');
-    }
+  } catch (error) {
+    console.error('Erro ao cadastrar:', error);
+    alert('Erro ao cadastrar: ' + error.message);
+  }
+});
+
+// ATUALIZAR PRODUTO
+updateProductForm.addEventListener('submit', async event => {
+  event.preventDefault();
+
+  const id = document.querySelector('#update-id').value.trim();
+  const name = document.querySelector('#update-name').value.trim();
+  const price = Number(document.querySelector('#update-price').value);
+  const description =
+    document.querySelector('#update-description').value.trim();
+
+  if (!id || !name || !description || !Number.isFinite(price)) {
+    alert('Preencha todos os campos corretamente.');
+    return;
+  }
+
+  try {
+    await apiRequest(`${API_URL}/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name, price, description })
+    });
 
     alert('Produto atualizado com sucesso!');
-
     updateProductForm.reset();
     await fetchProducts();
 
   } catch (error) {
-    alert(error.message);
+    console.error('Erro ao atualizar:', error);
+    alert('Erro ao atualizar: ' + error.message);
   }
 });
 
-// Excluir produto
+// EXCLUIR PRODUTO
 async function deleteProduct(id) {
+  if (!confirm(`Tem certeza que deseja excluir o produto ${id}?`)) {
+    return;
+  }
+
   try {
-    const response = await fetch(`${API_URL}/${id}`, {
+    await apiRequest(`${API_URL}/${id}`, {
       method: 'DELETE'
     });
 
-    const result = await response.json();
-
-    if (!response.ok) {
-      throw new Error(result.message || 'Erro ao excluir produto');
-    }
-
     alert('Produto excluído com sucesso!');
-
     await fetchProducts();
 
   } catch (error) {
-    alert(error.message);
+    console.error('Erro ao excluir:', error);
+    alert('Erro ao excluir: ' + error.message);
   }
 }
 
-// Consultar produto pelo ID
+// CONSULTAR PRODUTO PELO ID
 searchProductForm.addEventListener('submit', async event => {
   event.preventDefault();
 
-  const id = document.querySelector('#search-id').value;
+  const id = document.querySelector('#search-id').value.trim();
   const result = document.querySelector('#search-result');
 
-  result.textContent = 'Buscando produto...';
+  result.textContent = 'Buscando...';
 
   try {
-    const response = await fetch(`${API_URL}/${id}`);
-
-    const product = await response.json();
-
-    if (!response.ok) {
-      throw new Error(product.message || 'Produto não encontrado!');
-    }
+    const product = await apiRequest(`${API_URL}/${id}`);
 
     result.innerHTML = '';
 
     const name = document.createElement('p');
-    name.textContent = `Name: ${product.name}`;
+    name.textContent = `Nome: ${product.name}`;
 
     const price = document.createElement('p');
-    price.textContent = `Price: R$ ${product.price}`;
+    price.textContent = `Preço: R$ ${product.price}`;
 
     const description = document.createElement('p');
-    description.textContent = `Description: ${product.description || ''}`;
+    description.textContent = `Descrição: ${product.description || ''}`;
 
     const productId = document.createElement('p');
     productId.textContent = `ID: ${product.id}`;
@@ -213,5 +207,5 @@ searchProductForm.addEventListener('submit', async event => {
   }
 });
 
-// Carregar produtos ao abrir a página
+// CARREGAR PRODUTOS AO ABRIR A PÁGINA
 fetchProducts();
